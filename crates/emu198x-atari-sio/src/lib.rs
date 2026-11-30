@@ -565,6 +565,61 @@ mod tests {
         assert!(out.is_empty(), "no drive is plugged in");
     }
 
+    /// Collect up to `reads` response bytes.
+    fn responses(bus: &mut SioBus, reads: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        for _ in 0..1_000_000 {
+            bus.tick();
+            if let Some(b) = bus.poll_response() {
+                out.push(b);
+                if out.len() >= reads {
+                    break;
+                }
+            }
+        }
+        out
+    }
+
+    /// Some OS send loops push a byte past the end of the frame while the
+    /// command line is still down; the drive takes only the first five.
+    #[test]
+    fn bytes_past_the_command_frame_are_dropped() {
+        let mut bus = bus_with_disk();
+        let frame = command(0x31, CMD_STATUS, 0);
+        bus.set_command_line(true);
+        for &b in &frame {
+            bus.send(b);
+        }
+        bus.send(checksum(&frame));
+        bus.send(0x55);
+        bus.set_command_line(false);
+        assert_eq!(responses(&mut bus, 2), [ACK, COMPLETE]);
+    }
+
+    /// A drive plugged in while a frame is on the bus never heard it start,
+    /// so it does not answer when the command line rises.
+    #[test]
+    fn a_drive_that_missed_the_frame_start_stays_silent() {
+        let mut bus = SioBus::new();
+        bus.set_command_line(true);
+        bus.insert_disk(1, disk(720));
+        let frame = command(0x31, CMD_STATUS, 0);
+        for &b in &frame {
+            bus.send(b);
+        }
+        bus.send(checksum(&frame));
+        bus.set_command_line(false);
+        assert!(responses(&mut bus, 1).is_empty());
+    }
+
+    #[test]
+    fn a_disk_for_a_drive_number_the_bus_lacks_is_ignored() {
+        let mut bus = SioBus::new();
+        bus.insert_disk(5, disk(720));
+        assert!(bus.drive(5).is_none());
+        assert!((1..=4).all(|n| bus.drive(n).is_none()));
+    }
+
     #[test]
     fn the_checksum_wraps_the_carry_round() {
         assert_eq!(checksum(&[]), 0);
