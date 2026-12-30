@@ -468,6 +468,7 @@ impl SioBus {
 
     /// The command line, as the PIA drives it. It is active low on the bus;
     /// `asserted` here means the line is *down* and a frame is coming.
+    #[inline]
     pub fn set_command_line(&mut self, asserted: bool) {
         if asserted == self.command_asserted {
             return;
@@ -486,6 +487,7 @@ impl SioBus {
     }
 
     /// Advance every device by one CPU cycle.
+    #[inline]
     pub fn tick(&mut self) {
         for drive in self.drives.iter_mut().flatten() {
             drive.tick();
